@@ -4,6 +4,12 @@
 pixi.lock
 *.egg-info
 
+# uv environments
+uv.lock
+
+# data
+*.zarr
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

@@ -15,6 +15,10 @@ def get_optimal_cand_locations(
     """Choose the optimal coordinates for each node from a set of candidates, by
     minimizing the pairwise distance of all the nodes.
 
+    TODO: redo with motile - solve motile on each lineage independently, can add
+        constraint to have one lineage
+    TODO: try to unify with Mark's coordinate space
+
     Args:
         node_id_to_cands (dict[int, list[tuple]]): A dictionary from node id to candidate
             locations

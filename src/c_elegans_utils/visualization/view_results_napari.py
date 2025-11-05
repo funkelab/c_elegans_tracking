@@ -72,7 +72,8 @@ def view_experiment(exp: Experiment, twisted=False):
     gt_tracks_viewer.tracks_list.add_tracks(gt_tracks, "manual annotations")
 
     # solution tracks
-    seg = exp.dataset.seg if twisted else None
+    use_gt = exp.config.get("cand_graph", {}).get("use_gt", False)
+    seg = exp.dataset.seg if (twisted and not use_gt) else None
     soln_graph = exp.solution_graph
     if soln_graph is not None:
         if twisted:
