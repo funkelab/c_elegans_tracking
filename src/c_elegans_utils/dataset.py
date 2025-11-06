@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any, Optional
 
 import funlib.persistence as fp
 import networkx as nx
@@ -11,7 +12,7 @@ from .graph_attrs import NodeAttr
 from .utils import _test_exists
 
 
-def _crop_tracks(graph: nx.DiGraph, time_range):
+def _crop_tracks(graph: nx.DiGraph, time_range: tuple[int, int]) -> nx.DiGraph:
     nodes_to_keep = [
         node
         for node, data in graph.nodes(data=True)
@@ -40,7 +41,12 @@ class Dataset:
         "lin_26_0315_Pos4",
     )
 
-    def __init__(self, name: str, cluster=False, time_range=None):
+    def __init__(
+        self,
+        name: str,
+        cluster: bool = False,
+        time_range: Optional[tuple[int, int]] = None,
+    ) -> None:
         if name not in self.choices:
             raise ValueError(f"Dataset {name} not in valid set")
         self.name = name
@@ -51,11 +57,11 @@ class Dataset:
         _test_exists(self._zarr_file)
 
     @property
-    def _base_path(self):
+    def _base_path(self) -> Path:
         return self.mount_path / "data/lightsheet/shroff_c_elegans" / self.name
 
     @property
-    def _zarr_file(self):
+    def _zarr_file(self) -> Path:
         return self._base_path / "twisted.zarr"
 
     def _load_array(self, store: Path) -> np.ndarray:
@@ -67,7 +73,7 @@ class Dataset:
             arr = fp_array[:]
         return arr
 
-    def _save_array(self, store: Path, arr: np.ndarray):
+    def _save_array(self, store: Path, arr: np.ndarray) -> None:
         fp_array = fp.open_ds(store, mode="a")
         if self.time_range:
             fp_array[self.time_range[0] : self.time_range[1]] = arr
@@ -93,10 +99,10 @@ class Dataset:
             graph = _crop_tracks(graph, self.time_range)
         return graph
 
-    def _save_graph(self, json_file: Path, graph: nx.DiGraph):
+    def _save_graph(self, json_file: Path, graph: nx.DiGraph) -> None:
         graph_data = nx.node_link_data(graph)
 
-        def convert_np_types(data):
+        def convert_np_types(data: Any) -> Any:
             """Recursively convert numpy types to native Python types."""
 
             if isinstance(data, dict):
@@ -116,7 +122,7 @@ class Dataset:
         with open(json_file, "w") as f:
             json.dump(graph_data, f)
 
-    def _load_csv(self, csv_file: Path) -> np.ndarray:
+    def _load_csv(self, csv_file: Path) -> pd.DataFrame:
         _test_exists(csv_file)
         df = pd.read_csv(csv_file)
         if self.time_range is not None and NodeAttr.time in df.columns:
@@ -125,7 +131,7 @@ class Dataset:
             df[NodeAttr.time] = df[NodeAttr.time] - self.time_range[0]
         return df
 
-    def _save_csv(self, csv_file: Path, df: pd.DataFrame):
+    def _save_csv(self, csv_file: Path, df: pd.DataFrame) -> None:
         df.to_csv(csv_file, index=False)
 
     @property
@@ -154,7 +160,7 @@ class Dataset:
         return self._load_array(self._zarr_file / self.seg_group)
 
     @seg.setter
-    def seg(self, arr: np.ndarray):
+    def seg(self, arr: np.ndarray) -> None:
         self._save_array(self._zarr_file / self.seg_group, arr)
 
     @property
@@ -162,7 +168,7 @@ class Dataset:
         return self._load_graph(self._zarr_file / self.manual_tracks_dir / "graph.json")
 
     @manual_tracks.setter
-    def manual_tracks(self, graph: nx.DiGraph):
+    def manual_tracks(self, graph: nx.DiGraph) -> None:
         self._save_graph(self._zarr_file / self.manual_tracks_dir / "graph.json", graph)
 
     @property
@@ -172,7 +178,7 @@ class Dataset:
         )
 
     @seam_cell_tracks.setter
-    def seam_cell_tracks(self, graph: nx.DiGraph):
+    def seam_cell_tracks(self, graph: nx.DiGraph) -> None:
         self._save_graph(
             self._zarr_file / self.seam_cell_tracks_dir / "graph.json", graph
         )
@@ -187,5 +193,5 @@ class Dataset:
         return df
 
     @seg_centers.setter
-    def seg_centers(self, df: pd.DataFrame):
+    def seg_centers(self, df: pd.DataFrame) -> None:
         self._save_csv(self._zarr_file / self.seg_centers_file, df)
