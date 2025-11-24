@@ -18,7 +18,7 @@ def _crop_tracks(graph: nx.DiGraph, time_range: tuple[int, int]) -> nx.DiGraph:
         for node, data in graph.nodes(data=True)
         if data["time"] < time_range[1] and data["time"] >= time_range[0]
     ]
-    graph = graph.subgraph(nodes_to_keep)
+    graph = graph.subgraph(nodes_to_keep).copy()
     if time_range[0] > 0:
         for node in nodes_to_keep:
             graph.nodes[node]["time"] = graph.nodes[node]["time"] - time_range[0]

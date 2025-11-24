@@ -76,6 +76,8 @@ def convert_gt_track_to_worm_space(
     gt_graph: nx.DiGraph,
     nodes: Iterable[int],
     dataset: Dataset,
+    parameterization: str = "arc_length",
+    spacing: float = 1.0,
 ):
     """Find the optimal worm space coordinates for a given connected track by minimizing
     the pairwise distance in worm space. Worm coordinates will be saved in the "worm_pos"
@@ -85,14 +87,26 @@ def convert_gt_track_to_worm_space(
     Args:
         gt_graph (nx.DiGraph): The ground truth networkx graph to be annotated
         nodes (Iterable[int]): The set of nodes contained in the track
-        dataset (Dataset): The dataset, used for computin the worm spaces for each time
+        dataset (Dataset): The dataset, used for computing the worm spaces for each time
             point to get candidate locations
+        parameterization (str): How to parameterize the worm space AP axis.
+            Options:
+            - "arc_length": position seam cells by cumulative physical
+              distance (default)
+            - "uniform": evenly space seam cells with fixed interval
+              (set by spacing param)
+        spacing (float): For "uniform" parameterization, the interval between seam cells.
+            Default is 1.0 (gives 0, 1, 2, ..., 10)
     """
     node_id_to_cands: dict[int, list] = {}
     for node in nodes:
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
-        worm_space = WormSpace(dataset.lattice_points[time])
+        worm_space = WormSpace(
+            dataset.lattice_points[time],
+            parameterization=parameterization,
+            spacing=spacing,
+        )
         candidate_locs = worm_space.get_candidate_locations(pixel_loc)
         if len(candidate_locs) > 0:
             node_id_to_cands[node] = candidate_locs
@@ -105,7 +119,11 @@ def convert_gt_track_to_worm_space(
         node = next(iter(node_id_to_cands.keys()))
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
-        worm_space = WormSpace(dataset.lattice_points[time])
+        worm_space = WormSpace(
+            dataset.lattice_points[time],
+            parameterization=parameterization,
+            spacing=spacing,
+        )
         best_loc = worm_space.get_best_candidate(pixel_loc)
         if best_loc is None:
             raise ValueError(

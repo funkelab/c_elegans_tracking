@@ -8,14 +8,19 @@ from .dist_to_spline import dist_to_spline
 
 
 class WormSpace:
-    def __init__(self, lattice_points: np.ndarray):
+    def __init__(
+        self,
+        lattice_points: np.ndarray,
+        parameterization: str = "arc_length",
+        spacing: float = 1.0,
+    ):
         """A worm space definition for one time point of data.
 
         The worm space is computed from the annotated lattice points.
         Worm space has three axes:
-            - Anterior/Posterior (AP): parameterized from 0 (the anterior lattice point)
-            to 10 (the tail lattice point). Lattice points are spaced equally along the
-            axis. Target points can extend beyond the endpoint values a small distance.
+            - Anterior/Posterior (AP): parameterized along the spline.
+              The parameterization can be configured (see below).
+              Target points can extend beyond the endpoint values a small distance.
             - Medial/Lateral (ML): Defined by the line connecting the left and right
             lattice points, or left/right splines between the lattice points, with 0
             value at the middle location and right side being positive. The axis is
@@ -24,12 +29,22 @@ class WormSpace:
             to the central spline. The 0 value is at the central spline, and "up"
             is positive.
 
-
         Args:
             lattice_points (np.ndarray): a numpy array with dims (11, 2, 3) for the
                 11 lattice points, 2 sides, and 3 spatial dimensions of the worm
+            parameterization (str): How to parameterize the AP axis.
+                Options:
+                - "arc_length": position seam cells by cumulative
+                  physical distance (default)
+                - "uniform": evenly space seam cells with fixed
+                  interval (set by spacing param)
+            spacing (float): For "uniform" parameterization, the interval
+                between seam cells. Default is 1.0 (gives 0, 1, 2, ..., 10),
+                or use 150 (gives 0, 150, 300, ..., 1500)
         """
         self.lattice_points = lattice_points
+        self.parameterization = parameterization
+        self.spacing = spacing
         right = lattice_points[:, 0]
         left = lattice_points[:, 1]
         center = (right + left) / 2
@@ -190,18 +205,35 @@ class WormSpace:
         return max_dist
 
     def reparameterize(self):
+        """Reparameterize spline based on chosen parameterization mode."""
         right = self.lattice_points[:, 0]
         left = self.lattice_points[:, 1]
         center = (right + left) / 2
 
-        position = 0
-        indices = [0]
-        for i in range(1, 11):
-            distance = self.center_spline.get_dist_along_spline(i - 1, i, num_samples=25)
-            position += distance
-            indices.append(position)
+        if self.parameterization == "arc_length":
+            # Original behavior: cumulative physical distance
+            position = 0
+            indices = [0]
+            for i in range(1, 11):
+                distance = self.center_spline.get_dist_along_spline(
+                    i - 1, i, num_samples=25
+                )
+                position += distance
+                indices.append(position)
+            final_position = position
+
+        elif self.parameterization == "uniform":
+            # Uniform spacing: 0, spacing, 2*spacing, ..., 10*spacing
+            indices = [i * self.spacing for i in range(11)]
+            final_position = 10 * self.spacing
+
+        else:
+            raise ValueError(
+                f"Unknown parameterization: {self.parameterization}. "
+                f"Must be 'arc_length' or 'uniform'"
+            )
 
         self.right_spline = CubicSpline3D(indices, right)
         self.left_spline = CubicSpline3D(indices, left)
         self.center_spline = CubicSpline3D(indices, center)
-        self.internal_range = (0, position)
+        self.internal_range = (0, final_position)
