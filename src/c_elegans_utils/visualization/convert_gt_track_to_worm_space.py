@@ -102,10 +102,12 @@ def convert_gt_track_to_worm_space(
     for node in nodes:
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
+        lattice_points, names = dataset.lattice_points[time]
         worm_space = WormSpace(
-            dataset.lattice_points[time],
+            lattice_points,
             parameterization=parameterization,
             spacing=spacing,
+            lattice_point_names=names,
         )
         candidate_locs = worm_space.get_candidate_locations(pixel_loc)
         if len(candidate_locs) > 0:
@@ -119,10 +121,12 @@ def convert_gt_track_to_worm_space(
         node = next(iter(node_id_to_cands.keys()))
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
+        lattice_points, names = dataset.lattice_points[time]
         worm_space = WormSpace(
-            dataset.lattice_points[time],
+            lattice_points,
             parameterization=parameterization,
             spacing=spacing,
+            lattice_point_names=names,
         )
         best_loc = worm_space.get_best_candidate(pixel_loc)
         if best_loc is None:

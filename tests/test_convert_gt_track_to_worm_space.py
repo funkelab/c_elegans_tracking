@@ -16,7 +16,8 @@ def test_convert_gt_track_to_worm_space():
         for node in track:
             time = gt_graph.nodes[node][NodeAttr.time]
             pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
-            worm_space = WormSpace(dataset.lattice_points[time])
+            lattice_points, names = dataset.lattice_points[time]
+            worm_space = WormSpace(lattice_points, lattice_point_names=names)
             candidate_locs = worm_space.get_candidate_locations(pixel_loc)
             if len(candidate_locs) > 0:
                 assert (
