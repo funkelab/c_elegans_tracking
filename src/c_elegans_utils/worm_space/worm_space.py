@@ -13,6 +13,7 @@ class WormSpace:
         lattice_points: np.ndarray,
         parameterization: str = "arc_length",
         spacing: float = 1.0,
+        lattice_point_names: list[str] | None = None,
     ):
         """A worm space definition for one time point of data.
 
@@ -30,8 +31,9 @@ class WormSpace:
             is positive.
 
         Args:
-            lattice_points (np.ndarray): a numpy array with dims (11, 2, 3) for the
-                11 lattice points, 2 sides, and 3 spatial dimensions of the worm
+            lattice_points (np.ndarray): a numpy array with dims (n, 2, 3) for the
+                n lattice points (in head-to-tail order), 2 sides, and 3 spatial
+                dimensions of the worm
             parameterization (str): How to parameterize the AP axis.
                 Options:
                 - "arc_length": position seam cells by cumulative
@@ -41,10 +43,22 @@ class WormSpace:
             spacing (float): For "uniform" parameterization, the interval
                 between seam cells. Default is 1.0 (gives 0, 1, 2, ..., 10),
                 or use 150 (gives 0, 150, 300, ..., 1500)
+            lattice_point_names (list[str] | None): Optional list of base names
+                for each lattice point (e.g., ['a0', 'h0', 'h1', ...]), ordered
+                head-to-tail. Length must match lattice_points.shape[0].
         """
         self.lattice_points = lattice_points
         self.parameterization = parameterization
         self.spacing = spacing
+        self.lattice_point_names = lattice_point_names
+
+        if lattice_point_names is not None:
+            if len(lattice_point_names) != lattice_points.shape[0]:
+                raise ValueError(
+                    f"Number of lattice_point_names ({len(lattice_point_names)}) "
+                    f"must match number of lattice points "
+                    f"({lattice_points.shape[0]})"
+                )
         right = lattice_points[:, 0]
         left = lattice_points[:, 1]
         center = (right + left) / 2
@@ -209,12 +223,13 @@ class WormSpace:
         right = self.lattice_points[:, 0]
         left = self.lattice_points[:, 1]
         center = (right + left) / 2
+        n_points = self.lattice_points.shape[0]
 
         if self.parameterization == "arc_length":
             # Original behavior: cumulative physical distance
             position = 0
             indices = [0]
-            for i in range(1, 11):
+            for i in range(1, n_points):
                 distance = self.center_spline.get_dist_along_spline(
                     i - 1, i, num_samples=25
                 )
@@ -223,9 +238,36 @@ class WormSpace:
             final_position = position
 
         elif self.parameterization == "uniform":
-            # Uniform spacing: 0, spacing, 2*spacing, ..., 10*spacing
-            indices = [i * self.spacing for i in range(11)]
-            final_position = 10 * self.spacing
+            # Uniform spacing: 0, spacing, 2*spacing, ..., (n-1)*spacing
+            # Warn if using uniform parameterization with virtual seam cells
+            if self.lattice_point_names is not None:
+                standard_names = {
+                    "a0",
+                    "h0",
+                    "h1",
+                    "h2",
+                    "v1",
+                    "v2",
+                    "v3",
+                    "v4",
+                    "v5",
+                    "v6",
+                    "t",
+                }
+                non_standard = [
+                    name
+                    for name in self.lattice_point_names
+                    if name.lower() not in standard_names
+                ]
+                if non_standard:
+                    warn(
+                        f"Using uniform parameterization with virtual seam cells "
+                        f"{non_standard}. Uniform spacing assumes evenly distributed "
+                        f"seam cells, which may not be appropriate for virtual cells.",
+                        stacklevel=2,
+                    )
+            indices = [i * self.spacing for i in range(n_points)]
+            final_position = (n_points - 1) * self.spacing
 
         else:
             raise ValueError(
