@@ -70,9 +70,7 @@ def main() -> None:
     else:
         print("Untwisting seam cell tracks...")
         for nodes in nx.weakly_connected_components(seam_cell_graph):
-            convert_gt_track_to_worm_space(
-                seam_cell_graph, nodes, ds, parameterization="uniform", spacing=100
-            )
+            convert_gt_track_to_worm_space(seam_cell_graph, nodes, ds)
 
     # Create viewer and dual-space manager
     viewer = napari.Viewer(title="Seam Cell Tracks")
