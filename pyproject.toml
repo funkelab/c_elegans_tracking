@@ -41,6 +41,7 @@ dependencies = [
   "pytest>=8.3.4,<9",
   "pyqtgraph>=0.13.7,<0.14",
   "flask>=3.0.0,<4",
+  "gurobipy<13",  # to match my license file
 ]
 
 # TODO: Get back dynamic versions

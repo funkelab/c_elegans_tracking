@@ -12,9 +12,20 @@ from ..worm_space import WormSpace
 from .cand_graph_params import CandGraphParams
 
 
-def get_threshold(worm_space: WormSpace):
+def get_threshold(worm_space: WormSpace, factor: float | None) -> float | None:
+    """Compute distance threshold for candidate filtering.
+
+    Args:
+        worm_space: The WormSpace for this timepoint
+        factor: Multiplier for max seam width, or None to disable threshold
+
+    Returns:
+        Threshold distance, or None if no filtering should be applied
+    """
+    if factor is None:
+        return None
     max_dist = worm_space.get_max_side_spline_distance()
-    return max_dist * 1.25
+    return max_dist * factor
 
 
 def nx_to_df(graph: nx.DiGraph) -> pd.DataFrame:
@@ -59,13 +70,21 @@ def create_cand_graph(
     for time in unique_times:
         filtered_df = detections[detections[NodeAttr.time] == time]
         lattice_points, names = dataset.lattice_points[time]
-        worm_space = WormSpace(lattice_points, lattice_point_names=names)
+        worm_space = WormSpace(
+            lattice_points,
+            parameterization=params.parameterization,
+            spacing=params.parameterization_spacing,
+            lattice_point_names=names,
+        )
         for _, row in filtered_df.iterrows():
             row_dict = row.to_dict()
-            threshold = get_threshold(worm_space)
+            threshold = get_threshold(worm_space, params.distance_threshold_factor)
             location = [row_dict["z"], row_dict["y"], row_dict["x"]]
             cand_list = worm_space.get_candidate_locations(
-                np.array(location), threshold=threshold, return_scores=True
+                np.array(location),
+                threshold=threshold,
+                return_scores=True,
+                steepness=params.steepness,
             )
             conflicting = []
             for cand, score in cand_list:

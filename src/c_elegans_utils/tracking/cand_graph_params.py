@@ -24,3 +24,29 @@ Objects further than this cannot be matched, but making this value larger will i
         title="Use Ground Truth",
         description=r"""Use ground truth detections instead of cell pose segmentations""",
     )
+    steepness: float = Field(
+        2.0,
+        title="Surface Score Steepness",
+        description=r"""Sigmoid steepness (k) for surface score: score = 1/(1 + (d/w)^k).
+Higher values give sharper transition at the worm surface boundary.""",
+    )
+    parameterization: str = Field(
+        "arc_length",
+        title="WormSpace Parameterization",
+        description=r"""AP axis parameterization strategy: 'arc_length' or 'uniform'.
+arc_length: seam cells positioned by cumulative physical distance.
+uniform: standard seam cells at canonical positions (0-10), virtual cells interpolated.""",  # noqa: E501
+    )
+    parameterization_spacing: float = Field(
+        1.0,
+        title="Uniform Spacing",
+        description=r"""For 'uniform' parameterization, the interval between seam cells.
+Default 1.0 gives positions 0, 1, 2, ..., 10.""",
+    )
+    distance_threshold_factor: float | None = Field(
+        None,
+        title="Distance Threshold Factor",
+        description=r"""Factor multiplied by max seam width to get candidate threshold.
+Candidates further than (factor * seam_width) from center spline are excluded.
+Set to None to disable threshold (keep all local minima as candidates).""",
+    )
