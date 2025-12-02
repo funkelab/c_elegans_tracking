@@ -4,7 +4,7 @@ import logging
 
 from motile import Solver, TrackGraph
 from motile.constraints import ExclusiveNodes, MaxChildren, MaxParents
-from motile.costs import Appear, Disappear, EdgeDistance
+from motile.costs import Appear, Disappear, EdgeDistance, NodeSelection
 from motile_toolbox.candidate_graph import graph_to_nx
 
 from ..graph_attrs import NodeAttr
@@ -56,6 +56,15 @@ def run_motile(
                 weight=solver_params.distance_cost,
             ),
             name="distance",
+        )
+
+    if solver_params.surface_weight is not None:
+        solver.add_cost(
+            NodeSelection(
+                attribute=NodeAttr.surface_score,
+                weight=solver_params.surface_weight,
+                constant=solver_params.surface_constant,
+            )
         )
 
     solver.solve(verbose=True, timeout=120)

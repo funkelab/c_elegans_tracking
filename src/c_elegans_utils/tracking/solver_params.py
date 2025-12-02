@@ -29,3 +29,16 @@ class SolverParams(BaseModel):
         description=r"""Use the distance between objects as a feature for selecting edges.
 The value is multiplied by the edge distance to create a cost for selecting that edge.""",
     )
+
+    surface_weight: float | None = Field(
+        -1,
+        title="Surface score weight",
+        description=r"""Use the surface score, a sigmoid distance to the surface where being inside yields higher values,
+         as a feature for selecting node.
+The value is multiplied by the surface score to create a cost for selecting that node.""",
+    )
+    surface_constant: float | None = Field(
+        0,
+        title="Surface score constant",
+        description=r"""A constant for selecting any node""",
+    )
