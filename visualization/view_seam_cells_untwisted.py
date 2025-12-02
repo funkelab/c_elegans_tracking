@@ -25,7 +25,12 @@ def main() -> None:
     )
     parser.add_argument(
         "dataset",
-        choices=["lin_26_0208_Pos4", "lin_26_0213_Pos3", "lin_26_0315_Pos4"],
+        choices=[
+            "lin_26_0208_Pos4",
+            "lin_26_0213_Pos3",
+            "lin_26_0315_Pos4",
+            "post_twitching_neurons",
+        ],
         help="Dataset to visualize",
     )
     parser.add_argument(
