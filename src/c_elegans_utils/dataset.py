@@ -13,23 +13,44 @@ from .utils import _test_exists
 
 
 class LatticePointsAccessor:
-    """Dict-like accessor for lattice points that loads from CSV on demand."""
+    """Dict-like accessor for lattice points from zarr.
+
+    Provides per-timepoint access with automatic NaN filtering, since not all
+    lattice points are present at all timepoints.
+    """
 
     def __init__(self, dataset: "Dataset"):
-        self.dataset = dataset
+        store = dataset._zarr_file / dataset.lattice_points_dir
+        _test_exists(store)
+        zarray = zarr.open(store)
+        if dataset.time_range:
+            self._data = zarray[dataset.time_range[0] : dataset.time_range[1]]
+        else:
+            self._data = zarray[:]
+        self._all_names = zarray.attrs.get("lattice_point_names", [])
 
     def __getitem__(self, time: int) -> tuple[np.ndarray, list[str]]:
         """Get lattice points and names for a specific timepoint.
 
         Args:
-            time: The timepoint to load
+            time: The timepoint index (0-based when time_range is specified)
 
         Returns:
             Tuple of (lattice_points, base_names) where:
-            - lattice_points: array of shape (n_points, 2, 3)
-            - base_names: list of point names in head-to-tail order
+            - lattice_points: array of shape (n_points, 2, 3) with only
+              non-NaN points for this timepoint
+            - base_names: list of point names corresponding to the points
         """
-        return self.dataset._load_lattice_points_from_csv(time)
+        # Get data for this timepoint
+        time_data = self._data[time]  # Shape: (n_all_points, 2, 3)
+
+        # Filter out NaN points (points not present at this timepoint)
+        # A point is valid if ALL coordinates are not NaN (check all sides/coords)
+        valid_mask = ~np.any(np.isnan(time_data), axis=(1, 2))
+        valid_points = time_data[valid_mask]
+        valid_names = [name for i, name in enumerate(self._all_names) if valid_mask[i]]
+
+        return valid_points, valid_names
 
 
 def _crop_tracks(graph: nx.DiGraph, time_range: tuple[int, int]) -> nx.DiGraph:
@@ -52,10 +73,6 @@ class Dataset:
     manual_tracks_dir = "manual_tracks"
     seam_cell_tracks_dir = "seam_cell_tracks"
     lattice_points_dir = "lattice_points"
-    lattice_points_csv_template = (
-        "Seam_Cells/Hand_Annotated/Straightened/"
-        "Decon_reg_{time}/straightened_lattice/straightened_lattice.csv"
-    )
     seg_centers_file = "CellPoseCenters.csv"
 
     choices = (
@@ -77,7 +94,6 @@ class Dataset:
         self.cluster = cluster
         self.time_range = time_range
         self.mount_path = Path("/nrs/funke") if cluster else Path("/Volumes/funke")
-        self._lattice_points_cache: dict[int, tuple[np.ndarray, list[str]]] = {}
         _test_exists(self._base_path)
         _test_exists(self._zarr_file)
 
@@ -104,100 +120,6 @@ class Dataset:
             fp_array[self.time_range[0] : self.time_range[1]] = arr
         else:
             fp_array[:] = arr
-
-    def _load_lattice_points(self, store: Path) -> np.ndarray:
-        _test_exists(store)
-        zarray = zarr.open(store)
-        if self.time_range:
-            arr = zarray[self.time_range[0] : self.time_range[1]]
-        else:
-            arr = zarray[:]
-        return arr
-
-    def _extract_point_pairs_from_csv(
-        self, df: pd.DataFrame
-    ) -> tuple[np.ndarray, list[str]]:
-        """Extract lattice point pairs from CSV DataFrame.
-
-        Args:
-            df: DataFrame with columns: name, x_voxels, y_voxels, z_voxels
-
-        Returns:
-            Tuple of (lattice_points, base_names) where:
-            - lattice_points: array of shape (n_points, 2, 3) with coordinates
-              in [z, y, x] order, and sides as [right=0, left=1]
-            - base_names: list of base names in order (without L/R suffix)
-        """
-        # Group by base name (strip L/R suffix)
-        point_pairs: dict[str, dict[str, list[float]]] = {}
-        for _, row in df.iterrows():
-            name = str(row["name"])
-            if len(name) < 2:
-                continue
-            base_name = name[:-1]  # Remove L/R suffix
-            side = name[-1].lower()  # Extract L or R
-
-            if base_name not in point_pairs:
-                point_pairs[base_name] = {}
-
-            # Store coordinates in [z, y, x] order to match existing format
-            coords = [row["z_voxels"], row["y_voxels"], row["x_voxels"]]
-            point_pairs[base_name][side] = coords
-
-        # Filter to only complete pairs and build arrays
-        complete_pairs = {
-            name: coords
-            for name, coords in point_pairs.items()
-            if "l" in coords and "r" in coords
-        }
-
-        # Use original CSV order (preserve head-to-tail from file)
-        ordered_names = []
-        seen = set()
-        for _, row in df.iterrows():
-            name = str(row["name"])
-            if len(name) < 2:
-                continue
-            base_name = name[:-1]
-            if base_name in complete_pairs and base_name not in seen:
-                ordered_names.append(base_name)
-                seen.add(base_name)
-
-        # Build output arrays
-        n_points = len(ordered_names)
-        lattice_points = np.zeros((n_points, 2, 3))
-
-        for i, name in enumerate(ordered_names):
-            lattice_points[i, 0, :] = complete_pairs[name]["r"]  # right = 0
-            lattice_points[i, 1, :] = complete_pairs[name]["l"]  # left = 1
-
-        return lattice_points, ordered_names
-
-    def _load_lattice_points_from_csv(self, time: int) -> tuple[np.ndarray, list[str]]:
-        """Load lattice points from CSV for a specific timepoint.
-
-        Args:
-            time: The timepoint to load
-
-        Returns:
-            Tuple of (lattice_points, base_names)
-        """
-        # Check cache first
-        if time in self._lattice_points_cache:
-            return self._lattice_points_cache[time]
-
-        # Build CSV path
-        csv_path = self._base_path / self.lattice_points_csv_template.format(time=time)
-        _test_exists(csv_path)
-
-        # Load and parse CSV
-        df = pd.read_csv(csv_path)
-        lattice_points, base_names = self._extract_point_pairs_from_csv(df)
-
-        # Cache result
-        self._lattice_points_cache[time] = (lattice_points, base_names)
-
-        return lattice_points, base_names
 
     def _load_graph(self, json_file: Path) -> nx.DiGraph:
         _test_exists(json_file)
@@ -295,9 +217,12 @@ class Dataset:
 
     @property
     def lattice_points(self) -> LatticePointsAccessor:
-        """Access lattice points from CSV files.
+        """Access lattice points from zarr arrays.
 
-        Returns an accessor that loads lattice points on demand.
+        Returns an accessor that provides lattice points per timepoint.
+        Includes all lattice points (standard + virtual cells) with names.
+        Missing points for a timepoint are filtered out automatically.
+
         Usage: lattice_points, names = dataset.lattice_points[time]
         """
         return LatticePointsAccessor(self)
