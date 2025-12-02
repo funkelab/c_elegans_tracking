@@ -1,4 +1,5 @@
 import math
+from typing import Literal, overload
 from warnings import warn
 
 import numpy as np
@@ -94,9 +95,34 @@ class WormSpace:
             self.internal_range[1] + buffer_amt,
         )
 
+    @overload
     def get_candidate_locations(
-        self, target_point: np.ndarray, threshold: float | None = None
-    ) -> list[tuple[float, float, float]]:
+        self,
+        target_point: np.ndarray,
+        threshold: float | None = None,
+        return_scores: Literal[False] = False,
+        steepness: float = 2.0,
+    ) -> list[tuple[float, float, float]]: ...
+
+    @overload
+    def get_candidate_locations(
+        self,
+        target_point: np.ndarray,
+        threshold: float | None = None,
+        *,
+        return_scores: Literal[True],
+        steepness: float = 2.0,
+    ) -> list[tuple[tuple[float, float, float], float]]: ...
+
+    def get_candidate_locations(
+        self,
+        target_point: np.ndarray,
+        threshold: float | None = None,
+        return_scores: bool = False,
+        steepness: float = 2.0,
+    ) -> (
+        list[tuple[float, float, float]] | list[tuple[tuple[float, float, float], float]]
+    ):
         """Get the possible worm space locations for a given point in input pixel space.
 
         First computes the distance to the center spline along the length of the worm.
@@ -108,10 +134,13 @@ class WormSpace:
             threshold (float | None, optional): Exclude candidates further than
                 threshold from the worm center spline. Defaults to None, which will
                 return candidate locations at all local distance minima.
+            return_scores: If True, return (coords, score) tuples where score
+                reflects likelihood based on distance from worm surface.
+            steepness: Sigmoid steepness for score calculation (higher = sharper).
 
         Returns:
-            list[tuple[float, float, float]]: All possible worm space coordiantes
-            of the point, in order (AP, ML, DV)
+            If return_scores=False: list of (AP, ML, DV) tuples
+            If return_scores=True: list of ((AP, ML, DV), score) tuples
         """
         ap_locs, distances, local_minima_indices = dist_to_spline(
             target_point, self.center_spline, self.valid_range, threshold=threshold
@@ -124,9 +153,17 @@ class WormSpace:
                 stacklevel=2,
             )
             return []
+
+        cand_ap_locs = ap_locs[local_minima_indices]
+        candidates = [self.get_worm_coords(target_point, s) for s in cand_ap_locs]
+
+        if return_scores:
+            scores = [
+                self.get_surface_score(target_point, ap, steepness) for ap in cand_ap_locs
+            ]
+            return list(zip(candidates, scores))
         else:
-            cand_ap_locs = ap_locs[local_minima_indices]
-            return [self.get_worm_coords(target_point, s) for s in cand_ap_locs]
+            return candidates
 
     def get_best_candidate(
         self, target_point: np.ndarray
@@ -234,6 +271,35 @@ class WormSpace:
             if dist > max_dist:
                 max_dist = dist
         return max_dist
+
+    def get_surface_score(
+        self, target_point: np.ndarray, ap: float, steepness: float = 2.0
+    ) -> float:
+        """Compute surface distance score for a point at a given AP location.
+
+        The score reflects how likely this candidate is based on its distance
+        from the worm surface. Points within the expected seam cell width
+        (distance from center to right/left spline) get scores close to 1,
+        while points far outside get scores approaching 0.
+
+        Args:
+            target_point: (z, y, x) pixel coordinates
+            ap: AP location along the worm
+            steepness: Controls sigmoid falloff (higher = sharper transition)
+
+        Returns:
+            Score in [0, 1] where 1 = within seam cell width, 0 = far outside
+        """
+        # Get seam cell width at this AP (distance from center to right spline)
+        center_point = self.center_spline.interpolate([ap])[0]
+        right_point = self.right_spline.interpolate([ap])[0]
+        seam_width = np.linalg.norm(center_point - right_point)
+
+        # Get distance from target point to center spline
+        distance_to_center = np.linalg.norm(np.array(target_point) - center_point)
+
+        # Sigmoid score: 1 when close, 0 when far
+        return 1 / (1 + (distance_to_center / seam_width) ** steepness)
 
     def reparameterize(self):
         """Reparameterize spline based on chosen parameterization mode."""

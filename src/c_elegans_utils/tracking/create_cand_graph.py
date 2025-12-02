@@ -65,16 +65,16 @@ def create_cand_graph(
             threshold = get_threshold(worm_space)
             location = [row_dict["z"], row_dict["y"], row_dict["x"]]
             cand_list = worm_space.get_candidate_locations(
-                np.array(location), threshold=threshold
+                np.array(location), threshold=threshold, return_scores=True
             )
-            # print("Candidate list", cand_list)
             conflicting = []
-            for cand in cand_list:
+            for cand, score in cand_list:
                 attrs = {
                     NodeAttr.worm_space_loc: np.array(cand),
                     NodeAttr.time: time,
                     NodeAttr.detection_id: row_dict["label"],
                     NodeAttr.pixel_loc: location,
+                    NodeAttr.surface_score: score,
                 }
                 if not params.use_gt:
                     attrs[NodeAttr.area] = row_dict[NodeAttr.area]
