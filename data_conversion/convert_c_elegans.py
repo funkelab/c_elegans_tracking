@@ -253,58 +253,72 @@ def convert_lattice_points(
     time_range: tuple[int, int],
     offsets: list[Coordinate] | None,
 ):
-    # First pass: collect all unique lattice point names across all timepoints
-    # Preserve the order from CSV (head-to-tail order)
-    all_names_ordered = []
-    for i in range(*time_range):
-        file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
-        _test_exists(file)
-        df = pd.read_csv(file)
-        for _, row in df.iterrows():
-            name = str(row["name"]).lower()
-            if len(name) >= 2:
-                seam_cell_name = name[0:-1]  # Remove L/R suffix
-                if seam_cell_name not in all_names_ordered:
-                    all_names_ordered.append(seam_cell_name)
+    """Convert lattice points from CSVs to zarr, with separate arrays per timepoint.
 
-    # Use the order from CSV (which is head-to-tail order)
-    names = all_names_ordered
-
+    Each timepoint gets its own array since virtual cells may differ between timepoints.
+    Structure:
+        output_path/
+            <time>/  # relative to time_range[0]
+                array of shape (n_points, 2, 3)
+                attrs: {"lattice_point_names": [...], "sides": [...], "axis_names": [...]}
+    """
     sides = ["r", "l"]
     axis_names = ["z", "y", "x"]
 
-    # Create array with size based on actual number of lattice points found
-    n_points = len(names)
-    array = np.full(
-        shape=(time_range[1] - time_range[0], n_points, 2, 3), fill_value=np.nan
-    )
+    # Create the parent group
+    root = zarr.open_group(output_path, mode="w")
 
-    # Second pass: populate array with lattice point coordinates
     for i in tqdm(range(*time_range)):
         offset = offsets[i - time_range[0]] if offsets is not None else [0, 0, 0]
         file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
+        _test_exists(file)
         df = pd.read_csv(file)
-        time = i - time_range[0]
+
         z_offset, y_offset, x_offset = offset
         df["z_voxels"] += z_offset
         df["y_voxels"] += y_offset
         df["x_voxels"] += x_offset
+
+        # Get unique names in CSV order (head-to-tail order)
+        seen = set()
+        names = []
+        for _, row in df.iterrows():
+            name = str(row["name"]).lower()
+            if len(name) >= 2:
+                seam_cell_name = name[:-1]  # Remove L/R suffix
+                if seam_cell_name not in seen:
+                    seen.add(seam_cell_name)
+                    names.append(seam_cell_name)
+
+        # Create array for this timepoint
+        n_points = len(names)
+        array = np.full(shape=(n_points, 2, 3), fill_value=np.nan)
+
         for _, row in df.iterrows():
             pos = [row["z_voxels"], row["y_voxels"], row["x_voxels"]]
             name = str(row["name"]).lower()
             if len(name) < 2:
                 continue
-            seam_cell_name = name[0:-1]
+            seam_cell_name = name[:-1]
             if seam_cell_name not in names:
-                continue  # Should not happen after first pass, but be safe
+                continue
             seam_cell_idx = names.index(seam_cell_name)
             side = name[-1]
             side_idx = sides.index(side)
-            array[time, seam_cell_idx, side_idx, :] = pos
+            array[seam_cell_idx, side_idx, :] = pos
 
-    metadata = {"lattice_point_names": names, "sides": sides, "axis_names": axis_names}
-    zarray = zarr.creation.array(store=output_path, data=array, overwrite=True)
-    zarray.attrs.update(metadata)
+        # Store as a subgroup with the timepoint index (relative to time_range[0])
+        time_idx = i - time_range[0]
+        metadata = {
+            "lattice_point_names": names,
+            "sides": sides,
+            "axis_names": axis_names,
+        }
+        zarray = root.array(str(time_idx), data=array, overwrite=True)
+        zarray.attrs.update(metadata)
+
+    # Store time_range in root attrs for reference
+    root.attrs["time_range"] = list(time_range)
 
 
 def convert_points(

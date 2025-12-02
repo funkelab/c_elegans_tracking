@@ -67,6 +67,23 @@ def main() -> None:
     print("Loading seam cell tracks...")
     seam_cell_graph = ds.seam_cell_tracks
 
+    # Remove edges for virtual seam cells (names starting with 'a' but not 'a0')
+    # Virtual cells have no temporal correspondence so show as disconnected points
+    virtual_nodes = {
+        node
+        for node, data in seam_cell_graph.nodes(data=True)
+        if "name" in data
+        and data["name"].lower().startswith("a")
+        and not data["name"].lower().startswith("a0")
+    }
+    edges_to_remove = [
+        (u, v)
+        for u, v in seam_cell_graph.edges()
+        if u in virtual_nodes or v in virtual_nodes
+    ]
+    seam_cell_graph.remove_edges_from(edges_to_remove)
+    print(f"Disconnected {len(virtual_nodes)} virtual seam cell nodes")
+
     # Untwist tracks to populate worm_space_loc attribute (unless skipped)
     if args.skip_untwisting:
         print("Skipping untwisting (using existing coordinates)...")

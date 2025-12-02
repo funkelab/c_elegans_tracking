@@ -15,42 +15,45 @@ from .utils import _test_exists
 class LatticePointsAccessor:
     """Dict-like accessor for lattice points from zarr.
 
-    Provides per-timepoint access with automatic NaN filtering, since not all
-    lattice points are present at all timepoints.
+    Each timepoint has its own array with its own set of lattice point names,
+    since virtual cells may differ between timepoints.
+
+    Structure:
+        lattice_points/
+            0/  # timepoint 0 (relative to time_range[0])
+                array of shape (n_points, 2, 3)
+                attrs: {"lattice_point_names": [...]}
+            1/  # timepoint 1
+                ...
     """
 
     def __init__(self, dataset: "Dataset"):
         store = dataset._zarr_file / dataset.lattice_points_dir
         _test_exists(store)
-        zarray = zarr.open(store)
-        if dataset.time_range:
-            self._data = zarray[dataset.time_range[0] : dataset.time_range[1]]
-        else:
-            self._data = zarray[:]
-        self._all_names = zarray.attrs.get("lattice_point_names", [])
+        self._root = zarr.open_group(store, mode="r")
+        self._time_offset = dataset.time_range[0] if dataset.time_range else 0
 
     def __getitem__(self, time: int) -> tuple[np.ndarray, list[str]]:
         """Get lattice points and names for a specific timepoint.
 
         Args:
-            time: The timepoint index (0-based when time_range is specified)
+            time: The timepoint index (0-based relative to dataset's time_range)
 
         Returns:
-            Tuple of (lattice_points, base_names) where:
-            - lattice_points: array of shape (n_points, 2, 3) with only
-              non-NaN points for this timepoint
-            - base_names: list of point names corresponding to the points
+            Tuple of (lattice_points, names) where:
+            - lattice_points: array of shape (n_points, 2, 3)
+            - names: list of point names corresponding to the points
         """
-        # Get data for this timepoint
-        time_data = self._data[time]  # Shape: (n_all_points, 2, 3)
+        # Access the array for this timepoint
+        time_key = str(time)
+        if time_key not in self._root:
+            raise KeyError(f"No lattice points for timepoint {time}")
 
-        # Filter out NaN points (points not present at this timepoint)
-        # A point is valid if ALL coordinates are not NaN (check all sides/coords)
-        valid_mask = ~np.any(np.isnan(time_data), axis=(1, 2))
-        valid_points = time_data[valid_mask]
-        valid_names = [name for i, name in enumerate(self._all_names) if valid_mask[i]]
+        zarray = self._root[time_key]
+        data = zarray[:]
+        names = zarray.attrs.get("lattice_point_names", [])
 
-        return valid_points, valid_names
+        return data, names
 
 
 def _crop_tracks(graph: nx.DiGraph, time_range: tuple[int, int]) -> nx.DiGraph:
