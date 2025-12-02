@@ -16,7 +16,7 @@ seg_centers_end = "integrated_annotation/annotations.csv"
 [conversion]
 straightened = false
 alignment = "center"
-time_range = [11, 84]
+time_range = [11, 85]
 
 
 # Output data location
