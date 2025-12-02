@@ -253,15 +253,36 @@ def convert_lattice_points(
     time_range: tuple[int, int],
     offsets: list[Coordinate] | None,
 ):
-    array = np.zeros(shape=(time_range[1] - time_range[0], 11, 2, 3))
-    names = ["a0", "h0", "h1", "h2", "v1", "v2", "v3", "v4", "v5", "v6", "t"]
+    # First pass: collect all unique lattice point names across all timepoints
+    # Preserve the order from CSV (head-to-tail order)
+    all_names_ordered = []
+    for i in range(*time_range):
+        file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
+        _test_exists(file)
+        df = pd.read_csv(file)
+        for _, row in df.iterrows():
+            name = str(row["name"]).lower()
+            if len(name) >= 2:
+                seam_cell_name = name[0:-1]  # Remove L/R suffix
+                if seam_cell_name not in all_names_ordered:
+                    all_names_ordered.append(seam_cell_name)
+
+    # Use the order from CSV (which is head-to-tail order)
+    names = all_names_ordered
+
     sides = ["r", "l"]
     axis_names = ["z", "y", "x"]
 
+    # Create array with size based on actual number of lattice points found
+    n_points = len(names)
+    array = np.full(
+        shape=(time_range[1] - time_range[0], n_points, 2, 3), fill_value=np.nan
+    )
+
+    # Second pass: populate array with lattice point coordinates
     for i in tqdm(range(*time_range)):
         offset = offsets[i - time_range[0]] if offsets is not None else [0, 0, 0]
         file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
-        _test_exists(file)
         df = pd.read_csv(file)
         time = i - time_range[0]
         z_offset, y_offset, x_offset = offset
@@ -270,10 +291,12 @@ def convert_lattice_points(
         df["x_voxels"] += x_offset
         for _, row in df.iterrows():
             pos = [row["z_voxels"], row["y_voxels"], row["x_voxels"]]
-            name = row["name"].lower()
+            name = str(row["name"]).lower()
+            if len(name) < 2:
+                continue
             seam_cell_name = name[0:-1]
             if seam_cell_name not in names:
-                continue  # this is a virtual seam cell, skip it for now
+                continue  # Should not happen after first pass, but be safe
             seam_cell_idx = names.index(seam_cell_name)
             side = name[-1]
             side_idx = sides.index(side)
@@ -337,28 +360,30 @@ if __name__ == "__main__":
     input_config = config["input"]
     data_base_path = Path(input_config["base_path"])
     _test_exists(data_base_path)
-    raw_path = data_base_path / input_config["raw_path"]
-    _test_exists(raw_path)
 
     # create output location
     output_config = config["output"]
     output_base_path = Path(output_config["base_path"])
     output_base_path.mkdir(exist_ok=True, parents=True)
     output_zarr = output_base_path / output_config["zarr"]
-    raw_store = output_zarr / output_config["raw_group"]
 
     # get conversion parameters
     conv_config = config["conversion"]
     straightened = conv_config["straightened"]
     if straightened:
         alignment = conv_config["alignment"]
+        # Define raw_store for straightened mode (needed for offset extraction)
+        raw_store = output_zarr / output_config["raw_group"]
     else:
         alignment = None
+        raw_store = None
     time_range = conv_config["time_range"]
     print(time_range)
 
     # run conversion
     if args.raw:
+        raw_path = data_base_path / input_config["raw_path"]
+        _test_exists(raw_path)
         if straightened:
             convert_raw_straightened(
                 raw_path, raw_store, time_range=time_range, alignment=alignment
