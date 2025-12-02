@@ -39,8 +39,25 @@ def main() -> None:
         action="store_true",
         help="Skip untwisting step (use when coordinates are already present)",
     )
+    parser.add_argument(
+        "-p",
+        "--param",
+        choices=["arc", "uniform"],
+        default="arc",
+        help="Parameterization: 'arc' (arc_length) or 'uniform' (default: arc)",
+    )
+    parser.add_argument(
+        "-s",
+        "--spacing",
+        type=float,
+        default=1.0,
+        help="Spacing for uniform parameterization (default: 1.0)",
+    )
 
     args = parser.parse_args()
+
+    # Map short param name to full name
+    parameterization = "arc_length" if args.param == "arc" else "uniform"
 
     # Load dataset
     print(f"Loading dataset: {args.dataset}")
@@ -50,27 +67,19 @@ def main() -> None:
     print("Loading seam cell tracks...")
     seam_cell_graph = ds.seam_cell_tracks
 
-    filter_graph = True
-    if filter_graph:
-        to_remove = []
-        for node, data in seam_cell_graph.nodes(data=True):
-            if "name" in data:
-                name = data["name"]
-                # Remove nodes starting with "a", except "a0"
-                if name.startswith("a") and not name.startswith("a0"):
-                    to_remove.append(node)
-        seam_cell_graph.remove_nodes_from(to_remove)
-        print(
-            f"Filtered out {len(to_remove)} nodes (names starting with 'a' but not 'a0')"
-        )
-
     # Untwist tracks to populate worm_space_loc attribute (unless skipped)
     if args.skip_untwisting:
         print("Skipping untwisting (using existing coordinates)...")
     else:
-        print("Untwisting seam cell tracks...")
+        print(f"Untwisting seam cell tracks (parameterization={parameterization})...")
         for nodes in nx.weakly_connected_components(seam_cell_graph):
-            convert_gt_track_to_worm_space(seam_cell_graph, nodes, ds)
+            convert_gt_track_to_worm_space(
+                seam_cell_graph,
+                nodes,
+                ds,
+                parameterization=parameterization,
+                spacing=args.spacing,
+            )
 
     # Create viewer and dual-space manager
     viewer = napari.Viewer(title="Seam Cell Tracks")
@@ -81,6 +90,17 @@ def main() -> None:
         graph=seam_cell_graph, ndim=4, pos_attr=NodeAttr.worm_space_loc
     )
     tracks_viewer.tracks_list.add_tracks(solution_tracks, "seamcells")
+
+    # Add seam cell names as properties to the points layer
+    for layer in viewer.layers:
+        if isinstance(layer, napari.layers.Points) and "seamcells" in layer.name:
+            # Points are in the same order as nodes in the graph
+            names = [
+                seam_cell_graph.nodes[node].get("name", "")
+                for node in seam_cell_graph.nodes
+            ]
+            layer.properties = {"name": names}
+            layer.text = "name"
 
     napari.run()
 
