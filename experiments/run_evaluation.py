@@ -10,7 +10,11 @@ if __name__ == "__main__":
     parser.add_argument("-c", "--cluster", action="store_true")
     args = parser.parse_args()
 
-    mount_path = Path("/groups/funke") if args.cluster else Path("/Volumes/funke$")
+    mount_path = (
+        Path("/groups/scicompsoft/home")
+        if args.cluster
+        else Path("/Volumes/scicompsoft$")
+    )
     base_path = mount_path / "malinmayorc/experiments/c_elegans_tracking"
 
     exp_dir = base_path / args.exp_dir

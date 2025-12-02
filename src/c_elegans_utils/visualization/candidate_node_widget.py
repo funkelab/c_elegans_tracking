@@ -75,7 +75,8 @@ class CandidateNodeWidget(QWidget):
         for location in data:
             time = int(location[0])
             loc = location[1:]
-            worm_space = WormSpace(self.lattice_points[time])
+            lattice_points, names = self.lattice_points[time]
+            worm_space = WormSpace(lattice_points, lattice_point_names=names)
             self.plot_distances(loc, worm_space)
 
     def plot_distances(self, loc: np.ndarray, worm_space: WormSpace):

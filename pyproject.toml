@@ -27,6 +27,20 @@ dependencies = [
   "motile-toolbox",
   "matplotlib", 
   "motile-tracker @ git+https://github.com/funkelab/motile_tracker.git@traccuracy_visualization",
+  "traccuracy>=0.3.0,<0.4",
+  "tifffile>=2024.12.12,<2025",
+  "pandas>=2.2.3,<3",
+  "numpy<3",
+  "tqdm>=4.67.1,<5",
+  "networkx>=3.4.2,<4",
+  "zarr>=2.18.4,<3",
+  "pydantic>=2.10.3,<3",
+  "napari>=0.5.6,<0.6",
+  "pyqt5>=5.15.9,<6",
+  "ipykernel>=6.29.5,<7",
+  "pytest>=8.3.4,<9",
+  "pyqtgraph>=0.13.7,<0.14",
+  "flask>=3.0.0,<4",
 ]
 
 # TODO: Get back dynamic versions
@@ -38,24 +52,11 @@ platforms = ["osx-arm64", "linux-64"]
 conda-pypi-map = {"funkelab" = "local_mapping.json"}
 
 [tool.pixi.dependencies]
-ilpy = {version=">=0.4.1,<0.5", channel="funkelab"}
-tifffile = ">=2024.12.12,<2025"
-pandas = ">=2.2.3,<3"
-numpy = "<3"
-tqdm = ">=4.67.1,<5"
-networkx = ">=3.4.2,<4"
-zarr = ">=2.18.4,<3"
-pydantic = ">=2.10.3,<3"
-napari = ">=0.5.6,<0.6"
-pyqt = ">=5.15.9,<6"
-ipykernel = ">=6.29.5,<7"
 pip = ">=24.3.1,<25"
-pytest = ">=8.3.4,<9"
-pyqtgraph = ">=0.13.7,<0.14"
+pyscipopt = "*"
 
 [tool.pixi.pypi-dependencies]
 c-elegans-utils = { path = ".", editable = true }
-traccuracy = { path = "../traccuracy", editable = true }
 
 [tool.pixi.tasks]
 

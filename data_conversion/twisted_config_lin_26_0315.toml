@@ -1,0 +1,32 @@
+
+# Input data location
+[input]
+base_path = "/Users/malinmayorc/data/ForCarolineFromRyan/Lin-26/0315_Pos4"
+raw_path = "twisted.zarr"
+seam_cell_path = "twisted.zarr"
+seg_path = "twisted.zarr"
+manual_tracks_base = "Annotations/Twisted/Hand_Annotated"
+manual_tracks_end = "integrated_annotation/annotations.csv"
+seam_cell_tracks_base = "Twisted"
+seam_cell_tracks_end = "lattice_final/lattice.csv"
+seg_centers_base = "Annotations/Twisted/Carsen_Annotations"
+seg_centers_end = "integrated_annotation/annotations.csv"
+
+# Conversion parameters
+[conversion]
+straightened = false
+alignment = "center"
+time_range = [1, 112]
+
+
+# Output data location
+[output]
+base_path = "/Volumes/funke/data/lightsheet/shroff_c_elegans/lin_26_0315_Pos4"
+zarr =  "twisted.zarr"
+raw_group = "RegB"
+seam_cell_group = "RegA"
+seg_group = "CellPose"
+manual_tracks_dir = "manual_tracks"
+seam_cell_tracks_dir = "seam_cell_tracks"
+lattice_points_dir = "lattice_points"
+seg_centers_file = "CellPoseCenters.csv"

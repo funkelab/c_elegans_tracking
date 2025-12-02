@@ -13,7 +13,7 @@ def _get_mount(fileshare: str, cluster: bool) -> Path:
         },
         "groups": {
             True: Path("/groups/funke/home"),
-            False: Path("/Volumes/funke$"),
+            False: Path("/Volumes/scicompsoft$"),
         },
     }
     if fileshare not in mounts.keys():

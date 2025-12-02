@@ -6,16 +6,37 @@ import numpy as np
 from .cubic_spline_3d import CubicSpline3D
 from .dist_to_spline import dist_to_spline
 
+# Canonical positions for standard seam cells (0-10)
+STANDARD_SEAM_CELLS: dict[str, int] = {
+    "a0": 0,
+    "h0": 1,
+    "h1": 2,
+    "h2": 3,
+    "v1": 4,
+    "v2": 5,
+    "v3": 6,
+    "v4": 7,
+    "v5": 8,
+    "v6": 9,
+    "t": 10,
+}
+
 
 class WormSpace:
-    def __init__(self, lattice_points: np.ndarray):
+    def __init__(
+        self,
+        lattice_points: np.ndarray,
+        parameterization: str = "arc_length",
+        spacing: float = 1.0,
+        lattice_point_names: list[str] | None = None,
+    ):
         """A worm space definition for one time point of data.
 
         The worm space is computed from the annotated lattice points.
         Worm space has three axes:
-            - Anterior/Posterior (AP): parameterized from 0 (the anterior lattice point)
-            to 10 (the tail lattice point). Lattice points are spaced equally along the
-            axis. Target points can extend beyond the endpoint values a small distance.
+            - Anterior/Posterior (AP): parameterized along the spline.
+              The parameterization can be configured (see below).
+              Target points can extend beyond the endpoint values a small distance.
             - Medial/Lateral (ML): Defined by the line connecting the left and right
             lattice points, or left/right splines between the lattice points, with 0
             value at the middle location and right side being positive. The axis is
@@ -24,12 +45,37 @@ class WormSpace:
             to the central spline. The 0 value is at the central spline, and "up"
             is positive.
 
-
         Args:
-            lattice_points (np.ndarray): a numpy array with dims (11, 2, 3) for the
-                11 lattice points, 2 sides, and 3 spatial dimensions of the worm
+            lattice_points (np.ndarray): a numpy array with dims (n, 2, 3) for the
+                n lattice points (in head-to-tail order), 2 sides, and 3 spatial
+                dimensions of the worm
+            parameterization (str): How to parameterize the AP axis.
+                Options:
+                - "arc_length": position seam cells by cumulative
+                  physical distance (default)
+                - "uniform": standard seam cells (a0, h0-h2, v1-v6, t) get
+                  canonical positions (0-10 * spacing). Virtual cells are
+                  interpolated based on arc-length ratio between neighbors.
+                  Requires lattice_point_names to be provided.
+            spacing (float): For "uniform" parameterization, the interval
+                between standard seam cells. Default is 1.0 (gives 0, 1, ..., 10),
+                or use 150 (gives 0, 150, ..., 1500)
+            lattice_point_names (list[str] | None): Optional list of base names
+                for each lattice point (e.g., ['a0', 'h0', 'h1', ...]), ordered
+                head-to-tail. Length must match lattice_points.shape[0].
         """
         self.lattice_points = lattice_points
+        self.parameterization = parameterization
+        self.spacing = spacing
+        self.lattice_point_names = lattice_point_names
+
+        if lattice_point_names is not None:
+            if len(lattice_point_names) != lattice_points.shape[0]:
+                raise ValueError(
+                    f"Number of lattice_point_names ({len(lattice_point_names)}) "
+                    f"must match number of lattice points "
+                    f"({lattice_points.shape[0]})"
+                )
         right = lattice_points[:, 0]
         left = lattice_points[:, 1]
         center = (right + left) / 2
@@ -190,18 +236,191 @@ class WormSpace:
         return max_dist
 
     def reparameterize(self):
+        """Reparameterize spline based on chosen parameterization mode."""
         right = self.lattice_points[:, 0]
         left = self.lattice_points[:, 1]
         center = (right + left) / 2
 
-        position = 0
-        indices = [0]
-        for i in range(1, 11):
-            distance = self.center_spline.get_dist_along_spline(i - 1, i, num_samples=25)
-            position += distance
-            indices.append(position)
+        if self.parameterization == "arc_length":
+            indices = self._compute_arc_length_indices()
+        elif self.parameterization == "uniform":
+            indices = self._compute_uniform_indices()
+        else:
+            raise ValueError(
+                f"Unknown parameterization: {self.parameterization}. "
+                f"Must be 'arc_length' or 'uniform'"
+            )
 
         self.right_spline = CubicSpline3D(indices, right)
         self.left_spline = CubicSpline3D(indices, left)
         self.center_spline = CubicSpline3D(indices, center)
-        self.internal_range = (0, position)
+        self.internal_range = (0, max(indices))
+
+    def _compute_arc_length_indices(self) -> list[float]:
+        """Compute indices based on cumulative arc length along the spline."""
+        n_points = self.lattice_points.shape[0]
+        position = 0.0
+        indices = [0.0]
+        for i in range(1, n_points):
+            distance = self.center_spline.get_dist_along_spline(i - 1, i, num_samples=25)
+            position += distance
+            indices.append(position)
+        return indices
+
+    def _compute_uniform_indices(self) -> list[float]:
+        """Compute indices with standard cells at canonical positions.
+
+        Standard seam cells get positions 0, spacing, 2*spacing, etc.
+        Virtual cells are interpolated based on arc-length ratio between neighbors.
+        """
+        if self.lattice_point_names is None:
+            raise ValueError(
+                "lattice_point_names is required for uniform parameterization"
+            )
+
+        n_points = self.lattice_points.shape[0]
+        indices: list[float | None] = [None] * n_points
+
+        # Assign canonical positions to standard seam cells
+        for i, name in enumerate(self.lattice_point_names):
+            canonical_idx = STANDARD_SEAM_CELLS.get(name.lower())
+            if canonical_idx is not None:
+                indices[i] = canonical_idx * self.spacing
+
+        # Find indices of standard cells for interpolation
+        standard_indices = [i for i, idx in enumerate(indices) if idx is not None]
+
+        # Interpolate virtual cells based on arc-length
+        for i in range(n_points):
+            if indices[i] is not None:
+                continue  # Already assigned (standard cell)
+
+            indices[i] = self._interpolate_virtual_cell_index(
+                i, indices, standard_indices
+            )
+
+        # All indices should be assigned at this point
+        return [float(idx) for idx in indices if idx is not None]
+
+    def _interpolate_virtual_cell_index(
+        self,
+        i: int,
+        indices: list[float | None],
+        standard_indices: list[int],
+    ) -> float:
+        """Compute the index for a virtual cell based on neighboring standard cells."""
+        prev_std, next_std = self._find_neighbor_standard_cells(i, standard_indices)
+
+        if prev_std is not None and next_std is not None:
+            return self._interpolate_between(i, prev_std, next_std, indices)
+        elif prev_std is not None:
+            return self._extrapolate_after(i, prev_std, standard_indices, indices)
+        elif next_std is not None:
+            return self._extrapolate_before(i, next_std, standard_indices, indices)
+        else:
+            raise ValueError(f"No standard cells found to interpolate index {i}")
+
+    def _find_neighbor_standard_cells(
+        self, i: int, standard_indices: list[int]
+    ) -> tuple[int | None, int | None]:
+        """Find the previous and next standard cell indices for position i."""
+        prev_std = None
+        next_std = None
+        for si in standard_indices:
+            if si < i:
+                prev_std = si
+            elif si > i:
+                next_std = si
+                break
+        return prev_std, next_std
+
+    def _interpolate_between(
+        self,
+        i: int,
+        prev_std: int,
+        next_std: int,
+        indices: list[float | None],
+    ) -> float:
+        """Interpolate index for a virtual cell between two standard cells."""
+        prev_idx = indices[prev_std]
+        next_idx = indices[next_std]
+        assert prev_idx is not None and next_idx is not None
+
+        dist_prev_to_i = self.center_spline.get_dist_along_spline(
+            prev_std, i, num_samples=25
+        )
+        dist_prev_to_next = self.center_spline.get_dist_along_spline(
+            prev_std, next_std, num_samples=25
+        )
+        ratio = dist_prev_to_i / dist_prev_to_next
+        return prev_idx + ratio * (next_idx - prev_idx)
+
+    def _extrapolate_after(
+        self,
+        i: int,
+        prev_std: int,
+        standard_indices: list[int],
+        indices: list[float | None],
+    ) -> float:
+        """Extrapolate index for a virtual cell after the last standard cell."""
+        prev_idx = indices[prev_std]
+        assert prev_idx is not None
+
+        # Find the second-to-last standard cell
+        prev_prev_std = None
+        for si in reversed(standard_indices):
+            if si < prev_std:
+                prev_prev_std = si
+                break
+
+        if prev_prev_std is not None:
+            prev_prev_idx = indices[prev_prev_std]
+            assert prev_prev_idx is not None
+
+            dist_prev_prev_to_prev = self.center_spline.get_dist_along_spline(
+                prev_prev_std, prev_std, num_samples=25
+            )
+            dist_prev_to_i = self.center_spline.get_dist_along_spline(
+                prev_std, i, num_samples=25
+            )
+            ratio = dist_prev_to_i / dist_prev_prev_to_prev
+            return prev_idx + ratio * (prev_idx - prev_prev_idx)
+        else:
+            # Only one standard cell before, use arc-length from it
+            dist = self.center_spline.get_dist_along_spline(prev_std, i, num_samples=25)
+            return prev_idx + dist
+
+    def _extrapolate_before(
+        self,
+        i: int,
+        next_std: int,
+        standard_indices: list[int],
+        indices: list[float | None],
+    ) -> float:
+        """Extrapolate index for a virtual cell before the first standard cell."""
+        next_idx = indices[next_std]
+        assert next_idx is not None
+
+        # Find the second standard cell
+        next_next_std = None
+        for si in standard_indices:
+            if si > next_std:
+                next_next_std = si
+                break
+
+        if next_next_std is not None:
+            next_next_idx = indices[next_next_std]
+            assert next_next_idx is not None
+
+            dist_next_to_next_next = self.center_spline.get_dist_along_spline(
+                next_std, next_next_std, num_samples=25
+            )
+            dist_i_to_next = self.center_spline.get_dist_along_spline(
+                i, next_std, num_samples=25
+            )
+            ratio = dist_i_to_next / dist_next_to_next_next
+            return next_idx - ratio * (next_next_idx - next_idx)
+        else:
+            # Only one standard cell after, use arc-length to it
+            dist = self.center_spline.get_dist_along_spline(i, next_std, num_samples=25)
+            return next_idx - dist

@@ -23,7 +23,8 @@ class WormSpaceWidget(QWidget):
         self.viewer = viewer
         self.lattice_points = lattice_points
         self.time = self.viewer.dims.current_step[0]
-        self.worm_space = WormSpace(lattice_points[self.time])
+        lp, names = lattice_points[self.time]
+        self.worm_space = WormSpace(lp, lattice_point_names=names)
         layout = QVBoxLayout()
         self.ap_slider = QDoubleSlider(Qt.Orientation.Horizontal)
         self.ap_slider.setRange(
@@ -39,7 +40,8 @@ class WormSpaceWidget(QWidget):
 
     def change_step(self):
         self.time = self.viewer.dims.current_step[0]
-        self.worm_space = WormSpace(self.lattice_points[self.time])
+        lp, names = self.lattice_points[self.time]
+        self.worm_space = WormSpace(lp, lattice_point_names=names)
         self.ap_slider.setRange(*self.worm_space.valid_range)
 
     def compute_bases(self):
@@ -49,29 +51,10 @@ class WormSpaceWidget(QWidget):
         self.display_basis_vectors(self.worm_space, ap, time)
 
     def _init_splines(self):
-        self.splines_layer = Shapes(ndim=4, name="splines")
-        self.viewer.add_layer(self.splines_layer)
-        for time in range(self.lattice_points.shape[0]):
-            worm_space = WormSpace(self.lattice_points[time])
-            num_steps = 120
-            spline_points = [
-                worm_space.center_spline.interpolate(
-                    np.linspace(*worm_space.valid_range, num_steps)
-                ),
-                worm_space.left_spline.interpolate(
-                    np.linspace(*worm_space.internal_range, num_steps)
-                ),
-                worm_space.right_spline.interpolate(
-                    np.linspace(*worm_space.internal_range, num_steps)
-                ),
-            ]
-            colors = ["white", "blue", "red"]
-            paths = []
-            for points in spline_points:
-                times = np.ones(shape=(points.shape[0], 1)) * time
-                points = np.hstack((times, points))
-                paths.append(points)
-            self.splines_layer.add_paths(paths, edge_color=colors)
+        # TODO: Update this to work with CSV-based lattice points accessor
+        # For now, skip pre-loading all splines since lattice_points
+        # is loaded on-demand from CSV
+        pass
 
     def _init_basis_layers(self):
         self.axes = Shapes(ndim=4, name="basis vectors")

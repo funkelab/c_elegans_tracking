@@ -45,21 +45,21 @@ def create_cand_graph(
     params: CandGraphParams,
     dataset: Dataset,
 ) -> tuple[nx.DiGraph, list[list[int]]]:
-    lattice_points = dataset.lattice_points
-    num_times = lattice_points.shape[0]
-
     cand_graph = nx.DiGraph()
     conflict_sets = []
-    node_frame_dict: dict[int, list[int]] = {time: [] for time in range(num_times)}
     node_id = 1
     if params.use_gt:
         detections = nx_to_df(dataset.manual_tracks)
     else:
         detections = dataset.seg_centers
 
-    for time in detections[NodeAttr.time].unique():
+    unique_times = detections[NodeAttr.time].unique()
+    node_frame_dict: dict[int, list[int]] = {time: [] for time in unique_times}
+
+    for time in unique_times:
         filtered_df = detections[detections[NodeAttr.time] == time]
-        worm_space = WormSpace(lattice_points[time])
+        lattice_points, names = dataset.lattice_points[time]
+        worm_space = WormSpace(lattice_points, lattice_point_names=names)
         for _, row in filtered_df.iterrows():
             row_dict = row.to_dict()
             threshold = get_threshold(worm_space)

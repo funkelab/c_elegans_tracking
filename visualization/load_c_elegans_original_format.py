@@ -162,7 +162,7 @@ def load_graph(annotations_path, path_after_time, time_range, offsets):
         offset = offsets[i - time_range[0]] if offsets is not None else [0, 0, 0]
         if straightened:
             file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
-            # file = annotations_path / DIR_TEMPLATE.format(time=i) / 
+            # file = annotations_path / DIR_TEMPLATE.format(time=i) /
             # "straightened_annotations" / "straightened_annotations.csv"
         else:
             file = (
@@ -208,9 +208,9 @@ def load_straightened(time_range):
     carsen_annotations_path = (
         base_path / "Annotations" / "Straightened" / "Carsen_Annotations"
     )
-    assert manual_annotations_path.is_dir(), (
-        f"Dir {manual_annotations_path} does not exist"
-    )
+    assert (
+        manual_annotations_path.is_dir()
+    ), f"Dir {manual_annotations_path} does not exist"
     raw, offsets = load_raw(raw_path, time_range)
     manual_graph = load_graph(manual_annotations_path, time_range, offsets)
     carsen_points = load_points(carsen_annotations_path, time_range, offsets)
@@ -279,9 +279,9 @@ if __name__ == "__main__":
             time_range,
             straightened=straightened,
         )
-        assert offsets == seam_cell_offsets, (
-            f"Offsets from RegB {offsets} and RegA {seam_cell_offsets} are not equal"
-        )
+        assert (
+            offsets == seam_cell_offsets
+        ), f"Offsets from RegB {offsets} and RegA {seam_cell_offsets} are not equal"
         viewer.add_image(seam_cell_raw, name="RegA")
 
         seam_cell_path = base_path / "Seam_Cells" / dirname

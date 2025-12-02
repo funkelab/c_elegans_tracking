@@ -253,35 +253,72 @@ def convert_lattice_points(
     time_range: tuple[int, int],
     offsets: list[Coordinate] | None,
 ):
-    array = np.zeros(shape=(time_range[1] - time_range[0], 11, 2, 3))
-    names = ["a0", "h0", "h1", "h2", "v1", "v2", "v3", "v4", "v5", "v6", "t"]
+    """Convert lattice points from CSVs to zarr, with separate arrays per timepoint.
+
+    Each timepoint gets its own array since virtual cells may differ between timepoints.
+    Structure:
+        output_path/
+            <time>/  # relative to time_range[0]
+                array of shape (n_points, 2, 3)
+                attrs: {"lattice_point_names": [...], "sides": [...], "axis_names": [...]}
+    """
     sides = ["r", "l"]
     axis_names = ["z", "y", "x"]
+
+    # Create the parent group
+    root = zarr.open_group(output_path, mode="w")
 
     for i in tqdm(range(*time_range)):
         offset = offsets[i - time_range[0]] if offsets is not None else [0, 0, 0]
         file = annotations_path / DIR_TEMPLATE.format(time=i) / path_after_time
         _test_exists(file)
         df = pd.read_csv(file)
-        time = i - time_range[0]
+
         z_offset, y_offset, x_offset = offset
         df["z_voxels"] += z_offset
         df["y_voxels"] += y_offset
         df["x_voxels"] += x_offset
+
+        # Get unique names in CSV order (head-to-tail order)
+        seen = set()
+        names = []
+        for _, row in df.iterrows():
+            name = str(row["name"]).lower()
+            if len(name) >= 2:
+                seam_cell_name = name[:-1]  # Remove L/R suffix
+                if seam_cell_name not in seen:
+                    seen.add(seam_cell_name)
+                    names.append(seam_cell_name)
+
+        # Create array for this timepoint
+        n_points = len(names)
+        array = np.full(shape=(n_points, 2, 3), fill_value=np.nan)
+
         for _, row in df.iterrows():
             pos = [row["z_voxels"], row["y_voxels"], row["x_voxels"]]
-            name = row["name"].lower()
-            seam_cell_name = name[0:-1]
+            name = str(row["name"]).lower()
+            if len(name) < 2:
+                continue
+            seam_cell_name = name[:-1]
             if seam_cell_name not in names:
-                continue  # this is a virtual seam cell, skip it for now
+                continue
             seam_cell_idx = names.index(seam_cell_name)
             side = name[-1]
             side_idx = sides.index(side)
-            array[time, seam_cell_idx, side_idx, :] = pos
+            array[seam_cell_idx, side_idx, :] = pos
 
-    metadata = {"lattice_point_names": names, "sides": sides, "axis_names": axis_names}
-    zarray = zarr.creation.array(store=output_path, data=array, overwrite=True)
-    zarray.attrs.update(metadata)
+        # Store as a subgroup with the timepoint index (relative to time_range[0])
+        time_idx = i - time_range[0]
+        metadata = {
+            "lattice_point_names": names,
+            "sides": sides,
+            "axis_names": axis_names,
+        }
+        zarray = root.array(str(time_idx), data=array, overwrite=True)
+        zarray.attrs.update(metadata)
+
+    # Store time_range in root attrs for reference
+    root.attrs["time_range"] = list(time_range)
 
 
 def convert_points(
@@ -337,28 +374,30 @@ if __name__ == "__main__":
     input_config = config["input"]
     data_base_path = Path(input_config["base_path"])
     _test_exists(data_base_path)
-    raw_path = data_base_path / input_config["raw_path"]
-    _test_exists(raw_path)
 
     # create output location
     output_config = config["output"]
     output_base_path = Path(output_config["base_path"])
     output_base_path.mkdir(exist_ok=True, parents=True)
     output_zarr = output_base_path / output_config["zarr"]
-    raw_store = output_zarr / output_config["raw_group"]
 
     # get conversion parameters
     conv_config = config["conversion"]
     straightened = conv_config["straightened"]
     if straightened:
         alignment = conv_config["alignment"]
+        # Define raw_store for straightened mode (needed for offset extraction)
+        raw_store = output_zarr / output_config["raw_group"]
     else:
         alignment = None
+        raw_store = None
     time_range = conv_config["time_range"]
     print(time_range)
 
     # run conversion
     if args.raw:
+        raw_path = data_base_path / input_config["raw_path"]
+        _test_exists(raw_path)
         if straightened:
             convert_raw_straightened(
                 raw_path, raw_store, time_range=time_range, alignment=alignment
