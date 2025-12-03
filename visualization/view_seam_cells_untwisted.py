@@ -8,14 +8,13 @@ import argparse
 
 import napari
 import napari.layers
-import networkx as nx
 from motile_tracker.data_model import SolutionTracks
 from motile_tracker.data_views.views.tree_view.tree_widget import TreeWidget
 from motile_tracker.data_views.views_coordinator.tracks_viewer import TracksViewer
 
 from c_elegans_utils import Dataset, NodeAttr
 from c_elegans_utils.visualization.convert_gt_track_to_worm_space import (
-    convert_gt_track_to_worm_space,
+    convert_graph_to_worm_space,
 )
 
 
@@ -58,7 +57,13 @@ def main() -> None:
         default=1.0,
         help="Spacing for uniform parameterization (default: 1.0)",
     )
-
+    parser.add_argument(
+        "-sw",
+        "--surface-weight",
+        type=float,
+        default=None,
+        help="Weight for the surface score to use in ilp",
+    )
     args = parser.parse_args()
 
     # Map short param name to full name
@@ -94,14 +99,13 @@ def main() -> None:
         print("Skipping untwisting (using existing coordinates)...")
     else:
         print(f"Untwisting seam cell tracks (parameterization={parameterization})...")
-        for nodes in nx.weakly_connected_components(seam_cell_graph):
-            convert_gt_track_to_worm_space(
-                seam_cell_graph,
-                nodes,
-                ds,
-                parameterization=parameterization,
-                spacing=args.spacing,
-            )
+        convert_graph_to_worm_space(
+            seam_cell_graph,
+            ds,
+            parameterization=parameterization,
+            spacing=args.spacing,
+            surface_weight=args.surface_weight,
+        )
 
     # Create viewer and dual-space manager
     viewer = napari.Viewer(title="Seam Cell Tracks")

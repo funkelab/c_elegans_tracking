@@ -6,7 +6,7 @@ from napari.layers import Image, Points
 
 from c_elegans_utils import Experiment, NodeAttr
 
-from .convert_gt_track_to_worm_space import convert_gt_track_to_worm_space
+from .convert_gt_track_to_worm_space import convert_graph_to_worm_space
 
 
 class CandidatePointsLayer(Points):
@@ -64,8 +64,7 @@ def view_experiment(exp: Experiment, twisted=False):
 
     # gt tracks
     gt_graph = exp.dataset.manual_tracks
-    for nodes in nx.weakly_connected_components(gt_graph):
-        convert_gt_track_to_worm_space(gt_graph, nodes, exp.dataset)
+    convert_graph_to_worm_space(gt_graph, exp.dataset)
     pos_attr = NodeAttr.pixel_loc if twisted else NodeAttr.worm_space_loc
 
     gt_tracks = SolutionTracks(graph=gt_graph, pos_attr=pos_attr, ndim=4)
