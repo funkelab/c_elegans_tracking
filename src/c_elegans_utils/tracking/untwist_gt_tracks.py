@@ -1,60 +1,27 @@
-from typing import Iterable
+"""Untwist ground truth tracks to worm space coordinates.
+
+This module provides functionality to find optimal worm space coordinates for
+nodes in a ground truth graph, minimizing pairwise distances between connected
+nodes.
+"""
 
 import ilpy
 import networkx as nx
 import numpy as np
 from motile import Solver, TrackGraph
-from motile.constraints import Constraint, MaxChildren, MaxParents
+from motile.constraints import MaxChildren, MaxParents
 from motile.costs import EdgeDistance, NodeSelection
-from motile.variables import EdgeSelected, NodeSelected
 
-from c_elegans_utils import Dataset, NodeAttr
-from c_elegans_utils.worm_space.worm_space import WormSpace
+from ..dataset import Dataset
+from ..graph_attrs import NodeAttr
+from .constraints import SelectExactlyOne, SelectOutEdgeIfNodeSelected
+from .worm_space_cache import WormSpaceCache
 
 # Attribute name for storing original GT node ID on candidate nodes
 _GT_NODE_ID = "gt_node_id"
 
 
-class SelectExactlyOne(Constraint):
-    """Ensures that for each given set of nodes exactly one node is selected.
-
-    Similar to ExclusiveNodes but uses == 1 instead of <= 1, forcing selection.
-
-    Args:
-        node_sets: A list of sets of nodes where exactly one must be selected.
-    """
-
-    def __init__(self, node_sets: Iterable[Iterable]) -> None:
-        self.node_sets = node_sets
-
-    def instantiate(self, solver: Solver) -> Iterable[ilpy.Expression]:
-        node_indicators = solver.get_variables(NodeSelected)
-        for node_set in self.node_sets:
-            nodes_list = list(node_set)
-            if len(nodes_list) > 0:
-                yield sum([node_indicators[n] for n in nodes_list]) == 1
-
-
-class SelectOutEdgeIfNodeSelected(Constraint):
-    """If a node is selected and has out-edges, at least one out-edge must be selected.
-
-    Combined with MaxChildren(1), this forces exactly one out-edge to be selected
-    when a node is selected, which then incurs the EdgeDistance cost.
-    """
-
-    def instantiate(self, solver: Solver) -> Iterable[ilpy.Expression]:
-        node_indicators = solver.get_variables(NodeSelected)
-        edge_indicators = solver.get_variables(EdgeSelected)
-
-        for node in solver.graph.nodes:
-            out_edges = list(solver.graph.next_edges[node])
-            if len(out_edges) > 0:
-                # If node is selected, at least one out-edge must be selected
-                edge_sum = sum([edge_indicators[e] for e in out_edges])
-                yield edge_sum >= node_indicators[node]
-
-
-def _get_optimal_cand_locations_motile(
+def _get_optimal_cand_locations(
     node_id_to_cands: dict[int, list[tuple[tuple[float, float, float], float]]],
     graph: nx.DiGraph,
     surface_weight: float | None = None,
@@ -153,7 +120,48 @@ def _get_optimal_cand_locations_motile(
     return soln
 
 
-def convert_graph_to_worm_space(
+def _find_isolated_nodes(
+    node_id_to_cands: dict[int, list],
+    gt_graph: nx.DiGraph,
+) -> tuple[dict[int, tuple], dict[int, list]]:
+    """Separate isolated nodes from connected nodes.
+
+    Isolated nodes have no edges to other nodes with candidates. For these nodes,
+    we pick the candidate with the highest surface score directly.
+
+    Args:
+        node_id_to_cands: Dictionary from node id to list of (location, score) tuples
+        gt_graph: The ground truth graph
+
+    Returns:
+        Tuple of (isolated_solution, connected_node_cands) where isolated_solution
+        maps isolated nodes to their selected locations, and connected_node_cands
+        contains only nodes that have edges to other nodes with candidates.
+    """
+    isolated_solution: dict[int, tuple] = {}
+    connected_node_cands: dict[int, list] = {}
+
+    for node, cands in node_id_to_cands.items():
+        # Check if this node has any edges to other nodes with candidates
+        has_connected_edge = False
+        for neighbor in list(gt_graph.predecessors(node)) + list(
+            gt_graph.successors(node)
+        ):
+            if neighbor in node_id_to_cands:
+                has_connected_edge = True
+                break
+
+        if has_connected_edge:
+            connected_node_cands[node] = cands
+        else:
+            # Isolated node: pick candidate with highest score (closest to surface)
+            best_idx = max(range(len(cands)), key=lambda i: cands[i][1])
+            isolated_solution[node] = cands[best_idx][0]
+
+    return isolated_solution, connected_node_cands
+
+
+def untwist_gt_tracks(
     gt_graph: nx.DiGraph,
     dataset: Dataset,
     parameterization: str = "arc_length",
@@ -170,40 +178,30 @@ def convert_graph_to_worm_space(
     Nodes without any candidate locations will not have this attribute.
 
     Args:
-        gt_graph (nx.DiGraph): The ground truth networkx graph to be annotated
-        dataset (Dataset): The dataset, used for computing the worm spaces for each time
+        gt_graph: The ground truth networkx graph to be annotated
+        dataset: The dataset, used for computing the worm spaces for each time
             point to get candidate locations
-        parameterization (str): How to parameterize the worm space AP axis.
+        parameterization: How to parameterize the worm space AP axis.
             Options:
             - "arc_length": position seam cells by cumulative physical
               distance (default)
             - "uniform": evenly space seam cells with fixed interval
               (set by spacing param)
-        spacing (float): For "uniform" parameterization, the interval between seam cells.
+        spacing: For "uniform" parameterization, the interval between seam cells.
             Default is 1.0 (gives 0, 1, 2, ..., 10)
         surface_weight: Weight for surface score cost (negative = prefer higher scores).
             If None (default), surface score is not used.
         surface_constant: Constant added to surface score cost
     """
-    # Build candidate locations for all nodes
-    # Cache WormSpace per timepoint to avoid redundant creation
-    worm_space_cache: dict[int, WormSpace] = {}
+    # Build candidate locations for all nodes using cached WormSpace
+    worm_space_cache = WormSpaceCache(dataset, parameterization, spacing)
     node_id_to_cands: dict[int, list] = {}
 
     for node in gt_graph.nodes():
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]
 
-        if time not in worm_space_cache:
-            lattice_points, names = dataset.lattice_points[time]
-            worm_space_cache[time] = WormSpace(
-                lattice_points,
-                parameterization=parameterization,
-                spacing=spacing,
-                lattice_point_names=names,
-            )
-        worm_space = worm_space_cache[time]
-
+        worm_space = worm_space_cache.get(time)
         candidate_locs = worm_space.get_candidate_locations(pixel_loc, return_scores=True)
         if len(candidate_locs) > 0:
             node_id_to_cands[node] = candidate_locs
@@ -214,32 +212,17 @@ def convert_graph_to_worm_space(
     # Handle isolated nodes separately only when there's no surface cost.
     # With surface_weight, NodeSelection cost will pick the best candidate.
     # Without it, isolated nodes have no cost function and would be picked arbitrarily.
-    isolated_solution: dict[int, tuple] = {}
-    connected_node_cands: dict[int, list] = {}
-
     if surface_weight is None:
-        for node, cands in node_id_to_cands.items():
-            # Check if this node has any edges to other nodes with candidates
-            has_connected_edge = False
-            for neighbor in list(gt_graph.predecessors(node)) + list(
-                gt_graph.successors(node)
-            ):
-                if neighbor in node_id_to_cands:
-                    has_connected_edge = True
-                    break
-
-            if has_connected_edge:
-                connected_node_cands[node] = cands
-            else:
-                # Isolated node: pick candidate with highest score (closest to surface)
-                best_idx = max(range(len(cands)), key=lambda i: cands[i][1])
-                isolated_solution[node] = cands[best_idx][0]
+        isolated_solution, connected_node_cands = _find_isolated_nodes(
+            node_id_to_cands, gt_graph
+        )
     else:
+        isolated_solution = {}
         connected_node_cands = node_id_to_cands
 
     # Solve connected nodes using motile
     if len(connected_node_cands) > 0:
-        solution = _get_optimal_cand_locations_motile(
+        solution = _get_optimal_cand_locations(
             connected_node_cands, gt_graph, surface_weight, surface_constant
         )
     else:

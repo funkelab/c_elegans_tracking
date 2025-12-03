@@ -13,9 +13,7 @@ from motile_tracker.data_views.views.tree_view.tree_widget import TreeWidget
 from motile_tracker.data_views.views_coordinator.tracks_viewer import TracksViewer
 
 from c_elegans_utils import Dataset, NodeAttr
-from c_elegans_utils.visualization.convert_gt_track_to_worm_space import (
-    convert_graph_to_worm_space,
-)
+from c_elegans_utils.tracking import untwist_gt_tracks
 
 
 def main() -> None:
@@ -99,7 +97,7 @@ def main() -> None:
         print("Skipping untwisting (using existing coordinates)...")
     else:
         print(f"Untwisting seam cell tracks (parameterization={parameterization})...")
-        convert_graph_to_worm_space(
+        untwist_gt_tracks(
             seam_cell_graph,
             ds,
             parameterization=parameterization,

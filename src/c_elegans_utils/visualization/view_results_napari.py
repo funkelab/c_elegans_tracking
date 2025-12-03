@@ -5,8 +5,7 @@ from motile_tracker.data_views import TracksViewer, TreeWidget
 from napari.layers import Image, Points
 
 from c_elegans_utils import Experiment, NodeAttr
-
-from .convert_gt_track_to_worm_space import convert_graph_to_worm_space
+from c_elegans_utils.tracking import untwist_gt_tracks
 
 
 class CandidatePointsLayer(Points):
@@ -64,7 +63,7 @@ def view_experiment(exp: Experiment, twisted=False):
 
     # gt tracks
     gt_graph = exp.dataset.manual_tracks
-    convert_graph_to_worm_space(gt_graph, exp.dataset)
+    untwist_gt_tracks(gt_graph, exp.dataset)
     pos_attr = NodeAttr.pixel_loc if twisted else NodeAttr.worm_space_loc
 
     gt_tracks = SolutionTracks(graph=gt_graph, pos_attr=pos_attr, ndim=4)

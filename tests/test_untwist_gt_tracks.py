@@ -1,15 +1,13 @@
 from c_elegans_utils.dataset import Dataset
 from c_elegans_utils.graph_attrs import NodeAttr
-from c_elegans_utils.visualization.convert_gt_track_to_worm_space import (
-    convert_graph_to_worm_space,
-)
+from c_elegans_utils.tracking import untwist_gt_tracks
 from c_elegans_utils.worm_space.worm_space import WormSpace
 
 
-def test_convert_graph_to_worm_space():
+def test_untwist_gt_tracks():
     dataset = Dataset("lin_26_0208_Pos4", time_range=(0, 10))
     gt_graph = dataset.manual_tracks
-    convert_graph_to_worm_space(gt_graph, dataset)
+    untwist_gt_tracks(gt_graph, dataset)
     for node in gt_graph.nodes():
         time = gt_graph.nodes[node][NodeAttr.time]
         pixel_loc = gt_graph.nodes[node][NodeAttr.pixel_loc]

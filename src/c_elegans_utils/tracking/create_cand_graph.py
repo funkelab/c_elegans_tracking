@@ -10,6 +10,7 @@ from ..dataset import Dataset
 from ..graph_attrs import NodeAttr
 from ..worm_space import WormSpace
 from .cand_graph_params import CandGraphParams
+from .worm_space_cache import WormSpaceCache
 
 
 def get_threshold(worm_space: WormSpace, factor: float | None) -> float | None:
@@ -67,15 +68,15 @@ def create_cand_graph(
     unique_times = detections[NodeAttr.time].unique()
     node_frame_dict: dict[int, list[int]] = {time: [] for time in unique_times}
 
+    worm_space_cache = WormSpaceCache(
+        dataset,
+        parameterization=params.parameterization,
+        spacing=params.parameterization_spacing,
+    )
+
     for time in unique_times:
         filtered_df = detections[detections[NodeAttr.time] == time]
-        lattice_points, names = dataset.lattice_points[time]
-        worm_space = WormSpace(
-            lattice_points,
-            parameterization=params.parameterization,
-            spacing=params.parameterization_spacing,
-            lattice_point_names=names,
-        )
+        worm_space = worm_space_cache.get(time)
         for _, row in filtered_df.iterrows():
             row_dict = row.to_dict()
             threshold = get_threshold(worm_space, params.distance_threshold_factor)
